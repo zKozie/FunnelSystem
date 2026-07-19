@@ -118,6 +118,28 @@ CustomFields = { "PaymentMethod" },   -- "Robux" | "Coins" — filter the chart 
 
 ---
 
+## Knowing whether a step landed
+
+Roblox's analytics methods return nothing and acknowledge nothing, so no code can report that a
+step was *counted* — only the dashboard, a day later, confirms that. What the system can tell you
+is which of three things happened when it tried, exposed as `Types.DispatchStatus`:
+
+| Status | Meaning |
+|---|---|
+| `Skipped` | Never sent. Studio and unpublished places drop funnel events. Guaranteed not counted. |
+| `Rejected` | The call threw. Guaranteed not counted; the error is `warn`'d server-side. |
+| `Sent` | The call returned without error. Roblox has the step — "handed over", not "counted". |
+
+`Server.Step` returns nothing, but two debug flags let you watch steps flow, both **off by default**:
+
+- `VERBOSE` in `Server/Dispatcher` — prints every `Sent` step to the server log (F9 → Server tab).
+- `DEBUG_ECHO_TO_CLIENT` in `Server/init` — echoes each recorded step, with its status, back to the
+  player it belongs to, so it prints in *their* client console (F9 → Client tab). This is the only
+  funnel feedback an alt account can see, since the Server tab is owner-only. **Turn it off before
+  release** — it hands every client a running description of your funnel.
+
+---
+
 ## Notes
 
 - Funnel events **only fire in published places.** In Studio the call is skipped and the step
