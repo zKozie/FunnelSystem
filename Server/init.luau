@@ -21,6 +21,18 @@ local Sessions = require(script.Sessions)
 local CLIENT_STEPS_PER_WINDOW = 60
 local RATE_WINDOW_SECONDS = 60
 
+-- Echoes each recorded step back to the player it was recorded for, so it prints in their own
+-- client console. This exists for testing on alt accounts in a published place: the F9 Server
+-- tab is visible only to the place owner, so a server-side print proves nothing on someone
+-- else's screen. The echo is the only funnel feedback an alt can actually see.
+--
+-- It reports that the step was DISPATCHED, not that Roblox accepted it -- AnalyticsService
+-- acknowledges nothing, so no layer can honestly claim more than this.
+--
+-- TURN THIS OFF BEFORE RELEASE. It is a debug channel that hands every client a running
+-- description of your funnel.
+local DEBUG_ECHO_TO_CLIENT = false
+
 type RateWindow = {
 	Count: number,
 	StartedAt: number,
@@ -29,6 +41,7 @@ type RateWindow = {
 local FunnelServer = {}
 
 local clientRates: { [Player]: RateWindow } = {}
+local stepRemote: RemoteEvent? = nil
 
 -- Sends one step of a funnel for a player. Unknown funnels and unknown step names warn and
 -- do nothing. A step already sent in this player's current session is dropped rather than
@@ -64,8 +77,20 @@ function FunnelServer.Step(
 
 	local sessionId = Sessions.Resolve(player, funnelName, sessionKey)
 
-	Dispatcher.Send(player, funnelName, funnel.Definition, sessionId, stepNumber, stepName, customFields)
+	local status =
+		Dispatcher.Send(player, funnelName, funnel.Definition, sessionId, stepNumber, stepName, customFields)
+
+	-- Marked regardless of status. A rejected step is not worth retrying -- Roblox rejects on
+	-- malformed input, which a retry reproduces exactly -- and re-sending would only burn the
+	-- rate limit. The status is surfaced instead, so a rejection is something you fix.
 	Sessions.MarkFired(player, funnelName, stepNumber)
+
+	-- Deduped above, so this echoes once per step per session -- the same steps the dashboard
+	-- will show tomorrow, visible in the player's own console today.
+	local remote = stepRemote
+	if DEBUG_ECHO_TO_CLIENT and remote then
+		remote:FireClient(player, funnelName, stepName, stepNumber, #funnel.Definition.Steps, status)
+	end
 end
 
 -- Opens a fresh session for a funnel, discarding one already in progress. Use when a player
@@ -97,6 +122,7 @@ function FunnelServer.Init(): ()
 	end)
 
 	local remote = Net.Create()
+	stepRemote = remote
 
 	remote.OnServerEvent:Connect(
 		function(player: Player, funnelName: unknown, stepName: unknown, customFields: unknown)

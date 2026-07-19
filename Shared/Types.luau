@@ -39,4 +39,15 @@ export type FunnelDefinition = {
 -- Names the funnel never declared are ignored rather than sent.
 export type CustomFieldValues = { [string]: string }
 
+-- What actually happened to a step we tried to report. This is the whole truth available:
+-- AnalyticsService returns void and acknowledges nothing, so there is no "Accepted" here and
+-- there cannot be one. Only the dashboard, a day later, confirms a step was counted.
+--
+-- "Skipped"  -> never sent. Studio and unpublished places drop funnel events, so the call is
+--               not made at all. Guaranteed not counted.
+-- "Rejected" -> the call threw. Guaranteed not counted, and the error says why.
+-- "Sent"     -> the call returned without error. Roblox has the step. The strongest signal
+--               that exists -- "handed over", not "counted".
+export type DispatchStatus = "Sent" | "Skipped" | "Rejected"
+
 return nil

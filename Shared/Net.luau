@@ -3,8 +3,10 @@
 --[[
 	Creates (server) or resolves (client) the single RemoteEvent FunnelSystem uses.
 
-	Client -> server only. A step is fire-and-forget and nothing is ever pushed down, so
-	there is no RemoteFunction and no second instance.
+	Carries two fire-and-forget flows, so there is no RemoteFunction and no second instance:
+	  client -> server   a step the client is asking to record (see Client.Step)
+	  server -> client   an optional debug echo of a recorded step, printed by the client
+	                     console (see the Server's DEBUG_ECHO_TO_CLIENT)
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

@@ -22,9 +22,17 @@ local FIELD_KEYS = {
 	Enum.AnalyticsCustomFieldKeys.CustomField03,
 }
 
+-- Prints every step this server successfully hands to Roblox. AnalyticsService acknowledges
+-- nothing and the dashboard is a day behind, so without this there is no way to confirm a live
+-- server is firing steps until tomorrow. Read the F9 developer console (Server tab) in a
+-- published place. Costs one print per step per player, so leave it off unless investigating.
+local VERBOSE = false
+
 local Dispatcher = {}
 
--- Sends one funnel step to Roblox. Skipped in Studio, where funnel events are dropped anyway.
+-- Sends one funnel step to Roblox and reports which of the three outcomes occurred. Note that
+-- "Sent" means Roblox took the call without erroring -- it cannot mean "counted", because
+-- AnalyticsService returns nothing. See Types.DispatchStatus.
 function Dispatcher.Send(
 	player: Player,
 	funnelName: string,
@@ -33,7 +41,7 @@ function Dispatcher.Send(
 	stepNumber: number,
 	stepName: string,
 	customFields: Types.CustomFieldValues?
-): ()
+): Types.DispatchStatus
 	local analyticsFields: { [Enum.AnalyticsCustomFieldKeys]: string }? = nil
 	local declaredFields = definition.CustomFields
 
@@ -48,23 +56,36 @@ function Dispatcher.Send(
 
 	if RunService:IsStudio() then
 		warn(
-			`[FunnelSystem] {funnelName} | step {stepNumber}/{#definition.Steps} "{stepName}" | session {sessionId} | not sent (Studio)`
+			`[FunnelSystem] {funnelName} | step {stepNumber}/{#definition.Steps} "{stepName}" | session {sessionId} | SKIPPED (Studio drops funnel events)`
 		)
-		return
+		return "Skipped"
 	end
 
 	-- Onboarding funnels carry neither a name nor a session id -- Roblox tracks the single
 	-- onboarding funnel implicitly, so both are dropped here.
+	local ok: boolean, err: any
 	if definition.Kind == "Onboarding" then
-		pcall(function()
+		ok, err = pcall(function()
 			AnalyticsService:LogOnboardingFunnelStepEvent(player, stepNumber, stepName, analyticsFields)
 		end)
-		return
+	else
+		ok, err = pcall(function()
+			AnalyticsService:LogFunnelStepEvent(player, funnelName, sessionId, stepNumber, stepName, analyticsFields)
+		end)
 	end
 
-	pcall(function()
-		AnalyticsService:LogFunnelStepEvent(player, funnelName, sessionId, stepNumber, stepName, analyticsFields)
-	end)
+	-- A rejected step is the one failure mode that silently produces a wrong dashboard, so it
+	-- is surfaced rather than swallowed. Analytics must never break gameplay, hence the pcall.
+	if not ok then
+		warn(`[FunnelSystem] {funnelName} | step {stepNumber}/{#definition.Steps} "{stepName}" | REJECTED: {err}`)
+		return "Rejected"
+	end
+
+	if VERBOSE then
+		print(`[FunnelSystem] {funnelName} | step {stepNumber}/{#definition.Steps} "{stepName}" | SENT (accepted only if it appears on the dashboard)`)
+	end
+
+	return "Sent"
 end
 
 return Dispatcher
